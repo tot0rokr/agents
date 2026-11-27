@@ -13,7 +13,7 @@ agents/
 │
 ├── shared/                      cross-tool content (not exposed at ~/.agents)
 │   ├── AGENTS.md                main instruction file, referenced by all 4
-│   ├── instructions/            topic files linked from AGENTS.md
+│   ├── instructions/            topic files imported by AGENTS.md
 │   ├── memory/                  long-term memory; OpenCode reads via AGENTS.md ref
 │   ├── memory/MEMORY.md         rendered from base + overlays (gitignored)
 │   ├── mcp/servers.json         rendered from base + overlays (gitignored)
@@ -29,6 +29,7 @@ agents/
 │   ├── agents/                  -> ../shared/subagents
 │   ├── commands/                -> ../shared/commands
 │   ├── memory/                  -> ../shared/memory
+│   ├── instructions/            -> ../shared/instructions  (for AGENTS.md's imports)
 │   └── output-styles/           -> ../shared/output-styles
 │
 ├── codex/                     -> ~/.codex
@@ -93,7 +94,7 @@ point at this repo are skipped.
 | Edit this | Effect |
 |---|---|
 | `shared/AGENTS.md` | All 4 tools (via their instruction-file symlinks; Codex via the rendered `codex/AGENTS.override.md`). |
-| `shared/instructions/*.md` | Linked from AGENTS.md. Only Codex gets them as instructions: `render_settings.py` inlines them into `codex/AGENTS.override.md`. Claude Code loads `@path` imports, not plain links, so it sees the link line and reads the file only when the agent opens it; see BACKLOG. |
+| `shared/instructions/*.md` | Imported from AGENTS.md, one `@instructions/<name>.md` line each. Claude Code loads the imports in every session (`claude/instructions` links the folder, so the path resolves from `~/.claude/` as well as from `shared/`); `render_settings.py` inlines them into `codex/AGENTS.override.md` for Codex. A new file needs its own import line. |
 | `shared/memory/<name>.md` | A memory that holds in every project. Listed in the index; agents open it when its line is relevant. |
 | `base/memory/MEMORY.md` | The tracked index. Rendered into `MEMORY.md`, which AGENTS.md imports (`@memory/MEMORY.md`) so Claude Code loads it in every session; Codex gets it inlined into `codex/AGENTS.override.md`. A memory for one project goes in that project's own memory instead. |
 | `universal/skills/<name>/SKILL.md` | All 4 tools (Codex/OpenCode/Gemini via `~/.agents/skills`, Claude via `~/.claude/skills` symlink). |
