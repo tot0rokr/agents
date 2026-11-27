@@ -235,11 +235,12 @@ else
     cmp -s "$drift_dir/opencode/opencode.json" "$REPO_ROOT/opencode/opencode.json" || drifted+=(opencode/opencode.json)
     cmp -s "$drift_dir/gemini/settings.json" "$REPO_ROOT/gemini/settings.json" || drifted+=(gemini/settings.json)
     diff -rq "$drift_dir/gemini/commands" "$REPO_ROOT/gemini/commands" >/dev/null 2>&1 || drifted+=(gemini/commands/)
+    # A WARN, like overlay drift: a command added by hand is stale here until
+    # someone renders, and `update` leaves tracked files alone on purpose.
     if ((${#drifted[@]})); then
       for rel in "${drifted[@]}"; do
-        echo "FAIL  $rel differs from a fresh render — run scripts/render-mcp.sh and scripts/render-gemini-commands.sh"
+        echo "WARN  $rel differs from a fresh render — run scripts/render-mcp.sh and scripts/render-gemini-commands.sh"
       done
-      fail=1
     else
       echo "OK    opencode/opencode.json, gemini/settings.json and gemini/commands/ match a fresh render"
     fi
