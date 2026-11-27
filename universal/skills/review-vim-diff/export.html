@@ -1,0 +1,237 @@
+<title>Fix Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* Layout: one reading column; one card per unit (a commit or topic), one block per fixed file. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --fg: #1a1e26; --muted: #5c6575; --line: #dde2ea;
+  --accent: #2c58cc; --code-bg: #eaeef5;
+  --must: #b3261e; --must-bg: #fcebe9; --should: #8f5600; --should-bg: #fbf1de;
+  --judge: #4a44b5; --judge-bg: #ebeafa; --ok: #24724a;
+  --del-bg: #fdecea; --del-hl: #f4bdb7; --add-bg: #e5f4ea; --add-hl: #b4e0c2;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --surface: #191d25; --fg: #e5e8ee; --muted: #9aa3b3; --line: #2b313c;
+    --accent: #85a5ff; --code-bg: #232a35;
+    --must: #ff8a80; --must-bg: #3b1d1c; --should: #e8b25a; --should-bg: #382a13;
+    --judge: #aca2ff; --judge-bg: #25223e; --ok: #6fcf97;
+    --del-bg: #3a1f1f; --del-hl: #6e2c2c; --add-bg: #15301f; --add-hl: #22573a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #191d25; --fg: #e5e8ee; --muted: #9aa3b3; --line: #2b313c;
+  --accent: #85a5ff; --code-bg: #232a35;
+  --must: #ff8a80; --must-bg: #3b1d1c; --should: #e8b25a; --should-bg: #382a13;
+  --judge: #aca2ff; --judge-bg: #25223e; --ok: #6fcf97;
+  --del-bg: #3a1f1f; --del-hl: #6e2c2c; --add-bg: #15301f; --add-hl: #22573a;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.68; }
+.wrap { max-width: 900px; margin: 0 auto; padding-block: 36px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 26px; margin: 0; line-height: 1.3; text-wrap: balance; }
+.sub { color: var(--muted); margin: 8px 0 0; }
+p { margin: 0 0 8px; }
+ul { margin: 0 0 8px; padding-left: 1.3em; }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.intro { margin-top: 18px; }
+.unit { margin-top: 26px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 14px 16px 6px; min-width: 0; }
+.unit-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.unit-head .sha { font-family: var(--font-mono); font-weight: 500; color: var(--accent); }
+.unit-head h2 { font-family: var(--font-mono); font-weight: 500; font-size: 14px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.unit-head .wt { font-family: var(--font-mono); font-size: 12px; color: var(--muted); width: 100%; overflow-wrap: anywhere; }
+.note { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.fx { padding: 14px 0 12px; border-bottom: 1px dashed var(--line); display: grid; gap: 6px; min-width: 0; }
+.fx:last-child { border-bottom: 0; }
+.fx-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; min-width: 0; }
+.tabno { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--code-bg); }
+.tabno.added { color: var(--ok); }
+.chip { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 4px; }
+.chip.must { color: var(--must); background: var(--must-bg); }
+.chip.should { color: var(--should); background: var(--should-bg); }
+.chip.judge { color: var(--judge); background: var(--judge-bg); }
+.path { font-size: 13px; }
+.lines { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.title { font-weight: 700; margin: 2px 0 0; }
+.row { display: grid; grid-template-columns: 2.8em 1fr; gap: 0 8px; min-width: 0; }
+.row > b { font-size: 13px; color: var(--muted); padding-top: 1px; }
+.row.fix > b { color: var(--ok); }
+.row > div { min-width: 0; }
+.row p:last-child, .row ul:last-child { margin-bottom: 0; }
+.diff { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.diff table { font-family: var(--font-mono); font-size: 12.5px; border-collapse: collapse; width: 100%; }
+.diff td { padding: 0 8px; white-space: pre; line-height: 1.6; }
+.diff td.ln { color: var(--muted); text-align: right; user-select: none; width: 1%; font-variant-numeric: tabular-nums; }
+.diff td.sg { width: 1%; user-select: none; color: var(--muted); padding: 0 4px; }
+.diff tr.hunk td { background: var(--code-bg); color: var(--muted); padding-block: 2px; }
+.diff tr.del td.tx, .diff tr.del td.sg { background: var(--del-bg); }
+.diff tr.add td.tx, .diff tr.add td.sg { background: var(--add-bg); }
+.diff tr.del .hl { background: var(--del-hl); border-radius: 2px; }
+.diff tr.add .hl { background: var(--add-hl); border-radius: 2px; }
+.err { padding: 8px 10px; color: var(--muted); font-size: 13px; }
+@media (max-width: 520px) { h1 { font-size: 22px; } .row { grid-template-columns: 1fr; } }
+</style>
+
+<div class="wrap" id="app"><p class="sub">Loading…</p></div>
+
+<script>
+(function () {
+  var DEFAULT_LABELS = {
+    problem: "Problem", fix: "Fix", tab: "tab", added: "added",
+    original: "original", fixed: "fixed", new_file: "new file", none: "none",
+    no_diff: "No diff for this file.", load_error: "Could not load the data for this page."
+  };
+  var DEFAULT_GRADES = { must: "Must", should: "Should", judge: "Judge" };
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  function inline(s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+
+  // Plain text to HTML: lines starting with "- " become a list, others paragraphs.
+  function fmt(text) {
+    if (!text) return "";
+    var out = [], list = [];
+    function flush() { if (list.length) { out.push("<ul>" + list.join("") + "</ul>"); list = []; } }
+    String(text).split("\n").forEach(function (l) {
+      if (/^\s*- /.test(l)) { list.push("<li>" + inline(l.replace(/^\s*- /, "")) + "</li>"); return; }
+      flush();
+      if (l.trim()) out.push("<p>" + inline(l) + "</p>");
+    });
+    flush();
+    return out.join("");
+  }
+
+  function parse(text) {
+    var files = {}, cur = null, h = null, remO = 0, remN = 0;
+    text.split("\n").forEach(function (l) {
+      if (h && (remO > 0 || remN > 0)) {
+        var c = l.charAt(0);
+        if (c === "\\") return;
+        if (c === " ") { remO--; remN--; }
+        else if (c === "-") { remO--; }
+        else if (c === "+") { remN--; }
+        else { h = null; }
+        if (h) { h.lines.push(l); return; }
+      }
+      if (l.indexOf("+++ ") === 0) {
+        var p = l.slice(4).replace(/^b\//, "");
+        cur = files[p] = { hunks: [] };
+        return;
+      }
+      var m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l);
+      if (m && cur) {
+        h = { os: +m[1], ol: m[2] === undefined ? 1 : +m[2], ns: +m[3], nl: m[4] === undefined ? 1 : +m[4], lines: [] };
+        remO = h.ol; remN = h.nl;
+        cur.hunks.push(h);
+      }
+    });
+    return files;
+  }
+
+  function range(s, n, L) {
+    if (n <= 0) return L.none;
+    return n === 1 ? "L" + s : "L" + s + "–" + (s + n - 1);
+  }
+  function label(h, L) {
+    if (h.os === 0 && h.ol === 0) return L.new_file + " " + range(h.ns, h.nl, L);
+    return L.original + " " + range(h.os, h.ol, L) + " → " + L.fixed + " " + range(h.ns, h.nl, L);
+  }
+  function common(a, b) {
+    var p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    var s = 0;
+    while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    return [p, s];
+  }
+  function mark(t, ps) {
+    var mid = t.slice(ps[0], t.length - ps[1]);
+    return esc(t.slice(0, ps[0])) + (mid ? '<span class="hl">' + esc(mid) + "</span>" : "") + esc(t.slice(t.length - ps[1]));
+  }
+  function row(cls, o, n, sg, html) {
+    return '<tr class="' + cls + '"><td class="ln">' + (o || "") + '</td><td class="ln">' + (n || "") +
+      '</td><td class="sg">' + sg + '</td><td class="tx">' + html + "</td></tr>";
+  }
+  function renderHunk(h, L) {
+    var out = [row("hunk", "", "", "", esc("@@ " + label(h, L)))];
+    var o = h.os, n = h.ns, lines = h.lines, i = 0;
+    while (i < lines.length) {
+      if (lines[i].charAt(0) === " ") { out.push(row("ctx", o++, n++, "", esc(lines[i].slice(1)))); i++; continue; }
+      var dels = [], adds = [];
+      while (i < lines.length && lines[i].charAt(0) === "-") dels.push(lines[i++].slice(1));
+      while (i < lines.length && lines[i].charAt(0) === "+") adds.push(lines[i++].slice(1));
+      var pair = Math.min(dels.length, adds.length), marks = [];
+      for (var k = 0; k < pair; k++) marks.push(common(dels[k], adds[k]));
+      dels.forEach(function (t, k) { out.push(row("del", o++, "", "-", k < pair ? mark(t, marks[k]) : esc(t))); });
+      adds.forEach(function (t, k) { out.push(row("add", "", n++, "+", k < pair ? mark(t, marks[k]) : esc(t))); });
+    }
+    return out.join("");
+  }
+
+  function renderItem(it, files, L, G) {
+    var f = files ? files[it.file] : null;
+    var hunks = f ? f.hunks.filter(function (h, idx) { return !it.hunks || it.hunks.indexOf(idx + 1) >= 0; }) : [];
+    var tab = it.tab ? '<span class="tabno">' + esc(L.tab + " " + it.tab) + "</span>"
+                     : '<span class="tabno added">' + esc(L.added) + "</span>";
+    var grade = it.grade ? '<span class="chip ' + esc(it.grade) + '">' + esc(G[it.grade] || it.grade) + "</span>" : "";
+    return '<div class="fx">' +
+      '<div class="fx-head">' + tab + grade + '<code class="path">' + esc(it.file) + '</code><span class="lines">' +
+        esc(hunks.map(function (h) { return label(h, L); }).join(" · ")) + "</span></div>" +
+      (it.title ? '<p class="title">' + inline(it.title) + "</p>" : "") +
+      (it.problem ? '<div class="row"><b>' + esc(L.problem) + "</b><div>" + fmt(it.problem) + "</div></div>" : "") +
+      (it.fix ? '<div class="row fix"><b>' + esc(L.fix) + "</b><div>" + fmt(it.fix) + "</div></div>" : "") +
+      '<div class="diff">' + (hunks.length ? "<table>" + hunks.map(function (h) { return renderHunk(h, L); }).join("") + "</table>"
+                                           : '<div class="err">' + esc(L.no_diff) + "</div>") + "</div>" +
+      "</div>";
+  }
+
+  function renderPage(data, diffs) {
+    var L = Object.assign({}, DEFAULT_LABELS, data.labels || {});
+    var G = Object.assign({}, DEFAULT_GRADES, data.grades || {});
+    var html = ["<header><h1>" + inline(data.title || "Fix Review") + "</h1>" +
+      (data.subtitle ? '<p class="sub">' + inline(data.subtitle) + "</p>" : "") + "</header>"];
+    if (data.intro && data.intro.length) {
+      html.push('<div class="intro"><ul>' + data.intro.map(function (t) { return "<li>" + inline(t) + "</li>"; }).join("") + "</ul></div>");
+    }
+    (data.units || []).forEach(function (u) {
+      var files = diffs[u.label] ? parse(diffs[u.label]) : null;
+      html.push('<section class="unit"><div class="unit-head"><span class="sha">' + esc(u.label) + "</span>" +
+        (u.subject ? "<h2>" + esc(u.subject) + "</h2>" : "") +
+        (u.worktree ? '<span class="wt">' + esc(u.worktree) + "</span>" : "") + "</div>" +
+        (u.note ? '<div class="note">' + fmt(u.note) + "</div>" : "") +
+        (u.items || []).map(function (it) { return renderItem(it, files, L, G); }).join("") + "</section>");
+    });
+    return html.join("");
+  }
+
+  var api = { parse: parse, label: label, renderHunk: renderHunk, fmt: fmt, renderPage: renderPage };
+  if (typeof globalThis !== "undefined") globalThis.ReviewDiff = api;
+  if (typeof document === "undefined" || !document.getElementById("app")) return;
+
+  var app = document.getElementById("app");
+  fetch("fixes.json")
+    .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(function (data) {
+      if (data.title) document.title = String(data.title).replace(/`/g, "");
+      var labels = (data.units || []).map(function (u) { return u.label; });
+      return Promise.all(labels.map(function (l) {
+        return fetch(l + ".diff").then(function (r) { return r.ok ? r.text() : ""; }).catch(function () { return ""; });
+      })).then(function (texts) {
+        var diffs = {};
+        labels.forEach(function (l, i) { diffs[l] = texts[i]; });
+        app.innerHTML = renderPage(data, diffs);
+      });
+    })
+    .catch(function () {
+      app.innerHTML = '<p class="err">' + esc(DEFAULT_LABELS.load_error) + "</p>";
+    });
+})();
+</script>
