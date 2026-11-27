@@ -19,6 +19,13 @@ shared/memory/MEMORY.md
 # overlay MCP servers there, credentials included.
 codex/config.toml*
 codex/AGENTS.override.md
+# The same flattened instructions for Gemini CLI and OpenCode; it inlines the
+# memory index, overlay lines included.
+shared/AGENTS.rendered.md
+# Gemini CLI's own memory file: save_memory appends to the first context file
+# name, so this one stays on the machine and the rules come from
+# gemini/AGENTS.rendered.md.
+gemini/GEMINI.md
 *.render-tmp
 
 # PyPI credentials — must NEVER end up in this repo. Belt-and-suspenders

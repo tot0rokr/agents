@@ -3,7 +3,8 @@
 Three scopes, because the outputs have different audiences:
 
     artifacts  settings.json, servers.json, MEMORY.md,  untracked, base+overlays
-               codex/config.toml, AGENTS.override.md
+               codex/config.toml, AGENTS.override.md,
+               shared/AGENTS.rendered.md
     public     opencode/gemini configs                  tracked here, base only
     local      ~/.claude.json                           this machine, base+overlays
 

@@ -1,0 +1,1 @@
+../shared/AGENTS.rendered.md

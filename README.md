@@ -13,6 +13,7 @@ agents/
 │
 ├── shared/                      cross-tool content (not exposed at ~/.agents)
 │   ├── AGENTS.md                main instruction file, referenced by all 4
+│   ├── AGENTS.rendered.md       AGENTS.md with every import inlined, for Gemini and OpenCode (gitignored)
 │   ├── instructions/            topic files imported by AGENTS.md
 │   ├── memory/                  long-term memory; OpenCode reads via AGENTS.md ref
 │   ├── memory/MEMORY.md         rendered from base + overlays (gitignored)
@@ -34,20 +35,21 @@ agents/
 │
 ├── codex/                     -> ~/.codex
 │   ├── AGENTS.md                -> ../shared/AGENTS.md
-│   ├── AGENTS.override.md       AGENTS.md with instructions/*.md inlined; Codex reads it first (gitignored)
+│   ├── AGENTS.override.md       the same flattened render; Codex reads it first (gitignored)
 │   ├── config.toml              rendered from base + MCP servers + overlays; Codex writes here too (gitignored)
 │   └── prompts/                 -> ../shared/commands  (Codex reads .md natively)
 │
 ├── opencode/                  -> ~/.config/opencode
-│   ├── AGENTS.md                -> ../shared/AGENTS.md
+│   ├── AGENTS.md                -> ../shared/AGENTS.rendered.md  (OpenCode expands no import)
 │   ├── opencode.json            MCP, LSP, formatter, TUI
 │   ├── agents/                  -> ../shared/subagents
 │   ├── commands/                -> ../shared/commands
 │   └── plugins/                 JS/TS hooks (OpenCode-specific)
 │
 ├── gemini/                    -> ~/.gemini
-│   ├── GEMINI.md                -> ../shared/AGENTS.md
-│   ├── settings.json            MCP, hooks, agents
+│   ├── AGENTS.rendered.md       -> ../shared/AGENTS.rendered.md  (second context file name)
+│   ├── GEMINI.md                Gemini's own memory file, written by save_memory (gitignored)
+│   ├── settings.json            MCP, hooks, agents, context.fileName
 │   ├── commands/                .toml files generated from shared/commands
 │   └── extensions/              Gemini Extensions
 │
@@ -93,7 +95,7 @@ point at this repo are skipped.
 
 | Edit this | Effect |
 |---|---|
-| `shared/AGENTS.md` | All 4 tools (via their instruction-file symlinks; Codex via the rendered `codex/AGENTS.override.md`). |
+| `shared/AGENTS.md` | All 4 tools. Claude Code reads it through `claude/CLAUDE.md` and expands its imports; Codex, Gemini and OpenCode expand none, so they read the flattened render: Codex as `codex/AGENTS.override.md`, Gemini and OpenCode as `shared/AGENTS.rendered.md` (Gemini through the second name in `context.fileName`, so `gemini/GEMINI.md` stays Gemini's own memory file). |
 | `shared/instructions/*.md` | Imported from AGENTS.md, one `@instructions/<name>.md` line each. Claude Code loads the imports in every session (`claude/instructions` links the folder, so the path resolves from `~/.claude/` as well as from `shared/`); `render_settings.py` inlines them into `codex/AGENTS.override.md` for Codex. A new file needs its own import line. |
 | `shared/memory/<name>.md` | A memory that holds in every project. Listed in the index; agents open it when its line is relevant. |
 | `base/memory/MEMORY.md` | The tracked index. Rendered into `MEMORY.md`, which AGENTS.md imports (`@memory/MEMORY.md`) so Claude Code loads it in every session; Codex gets it inlined into `codex/AGENTS.override.md`. A memory for one project goes in that project's own memory instead. |
@@ -206,7 +208,7 @@ Claude, Codex (`~/.codex/prompts/`), and OpenCode all read these `.md` files dir
 | `base/settings/codex.toml`, an overlay's `settings/codex.toml` | `scripts/render_settings.py` |
 | `base/memory/MEMORY.md` | `scripts/render_settings.py` |
 | `shared/commands/*.md` | `scripts/render-gemini-commands.sh` (only Gemini needs it) |
-| `shared/AGENTS.md`, `shared/instructions/*.md` | `scripts/render_settings.py` for Codex, which reads `codex/AGENTS.override.md`; the other tools read `AGENTS.md` live through their symlinks, and an instruction file only when the agent opens it. |
+| `shared/AGENTS.md`, `shared/instructions/*.md` | `scripts/render_settings.py` for Codex, Gemini and OpenCode, which read the flattened render; Claude Code reads the sources live. |
 | `shared/memory/*.md` | Nothing — symlinks pick up changes live. |
 | `universal/skills/*/SKILL.md` | Nothing — auto-discovered live. |
 | `shared/subagents/*.md` | Nothing — symlinks pick up changes live (Claude / OpenCode). |

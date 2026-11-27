@@ -39,10 +39,25 @@ check_link "$REPO_ROOT/claude/instructions"   "../shared/instructions"
 check_link "$REPO_ROOT/claude/output-styles"  "../shared/output-styles"
 check_link "$REPO_ROOT/codex/AGENTS.md"       "../shared/AGENTS.md"
 check_link "$REPO_ROOT/codex/prompts"         "../shared/commands"
-check_link "$REPO_ROOT/opencode/AGENTS.md"    "../shared/AGENTS.md"
 check_link "$REPO_ROOT/opencode/agents"       "../shared/subagents"
 check_link "$REPO_ROOT/opencode/commands"     "../shared/commands"
-check_link "$REPO_ROOT/gemini/GEMINI.md"      "../shared/AGENTS.md"
+
+# Gemini CLI and OpenCode expand no import, so they read the flattened render.
+# Before the first render the link has nothing to point at yet: a WARN.
+check_rendered_link() {
+  local path="$1" expected="../shared/AGENTS.rendered.md"
+  if [[ -L "$path" && "$(readlink "$path")" == "$expected" && ! -e "$path" ]]; then
+    echo "WARN  $path -> $expected, not rendered yet — run scripts/render_settings.py"
+  else
+    check_link "$path" "$expected"
+  fi
+}
+check_rendered_link "$REPO_ROOT/opencode/AGENTS.md"
+check_rendered_link "$REPO_ROOT/gemini/AGENTS.rendered.md"
+if git -C "$REPO_ROOT" ls-files --error-unmatch gemini/GEMINI.md >/dev/null 2>&1; then
+  echo "FAIL  gemini/GEMINI.md is tracked — it is Gemini CLI's own memory file; git rm --cached it"
+  fail=1
+fi
 
 echo
 echo "== config files parse =="
@@ -148,7 +163,7 @@ if [[ -d "$REPO_ROOT/overlays" ]]; then
     echo "WARN  overlays/ is mode $overlays_mode, not 700 — other users can read the overlays' credentials; scripts/overlay.py install closes it"
   fi
 fi
-tracked_artifacts="$(git -C "$REPO_ROOT" ls-files -- claude/settings.json shared/mcp/servers.json shared/memory/MEMORY.md codex/config.toml codex/AGENTS.override.md)"
+tracked_artifacts="$(git -C "$REPO_ROOT" ls-files -- claude/settings.json shared/mcp/servers.json shared/memory/MEMORY.md codex/config.toml codex/AGENTS.override.md shared/AGENTS.rendered.md)"
 if [[ -n "$tracked_artifacts" ]]; then
   echo "FAIL  render artifacts are tracked by git: $(echo $tracked_artifacts) — git rm --cached them"
   fail=1

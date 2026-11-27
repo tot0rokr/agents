@@ -1,1 +1,1 @@
-../shared/AGENTS.md
+../shared/AGENTS.rendered.md

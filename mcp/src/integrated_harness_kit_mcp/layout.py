@@ -30,6 +30,7 @@ ARTIFACTS: dict[str, str] = {
     "shared/memory/MEMORY.md": "base/memory/MEMORY.md",
     "codex/config.toml": "base/settings/codex.toml",
     "codex/AGENTS.override.md": "shared/AGENTS.md",
+    "shared/AGENTS.rendered.md": "shared/AGENTS.md",
 }
 
 # Where a harness from before base/ keeps the same sources. This package runs

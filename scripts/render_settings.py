@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Render the tool-facing config artifacts from tracked bases plus overlay fragments.
 
-Five artifacts today: claude/settings.json, shared/mcp/servers.json,
-shared/memory/MEMORY.md, codex/config.toml and codex/AGENTS.override.md.
+Six artifacts today: claude/settings.json, shared/mcp/servers.json,
+shared/memory/MEMORY.md, codex/config.toml, and the flattened instructions as
+codex/AGENTS.override.md and shared/AGENTS.rendered.md.
 
 Design and rationale: docs/overlay.md
 """
@@ -66,6 +67,11 @@ CODEX_RENDER_ATTEMPTS = 5
 
 AGENTS_SOURCE_REL = "shared/AGENTS.md"
 CODEX_AGENTS_REL = "codex/AGENTS.override.md"
+# The same flattened instructions under a tool-neutral name, for the tools
+# that expand no import either: gemini/ and opencode/ link to it. Codex keeps
+# its own copy because other machines already hold that path as an untracked
+# file, which a tracked link would make `git pull` refuse.
+AGENTS_RENDERED_REL = "shared/AGENTS.rendered.md"
 
 # Written by Claude Code at runtime and environment-describing. Never tracked.
 LOCAL_ONLY_KEYS = ("autoMode",)
@@ -1244,11 +1250,12 @@ _URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 
+# No at-sign in here: Gemini CLI scans the whole file for imports.
 CODEX_AGENTS_HEADER = (
     "<!-- Rendered by scripts/render_settings.py from shared/AGENTS.md with every\n"
-    "linked instructions/*.md and every @-imported file inlined, because Codex\n"
-    "follows neither. Codex reads this in place of AGENTS.md. Edit the sources,\n"
-    "then re-render. -->"
+    "imported or linked file inlined, for the tools that expand neither: Codex\n"
+    "reads it as codex/AGENTS.override.md, Gemini CLI and OpenCode as\n"
+    "shared/AGENTS.rendered.md. Edit the sources, then re-render. -->"
 )
 
 
@@ -1372,8 +1379,10 @@ def render_codex_agents(repo_root: Path, write: bool = True, memory: str | None 
         out.append(_absolute_links(line, base_dir) if prose else line)
 
     rendered = "\n".join(out).rstrip("\n") + "\n"
-    if write and not artifact_current(repo_root, CODEX_AGENTS_REL, rendered):
-        _write_atomic(repo_root / CODEX_AGENTS_REL, rendered)
+    if write:
+        for rel in (CODEX_AGENTS_REL, AGENTS_RENDERED_REL):
+            if not artifact_current(repo_root, rel, rendered):
+                _write_atomic(repo_root / rel, rendered)
     return rendered
 
 
@@ -1410,12 +1419,14 @@ def render_all(repo_root: Path, write: bool = True) -> dict[str, dict | str]:
 def _render_each(repo_root: Path, write: bool, quiet: bool = False) -> dict[str, dict | str]:
     servers = render_mcp(repo_root, write=write)
     memory = render_memory(repo_root, write=write)
+    agents = render_codex_agents(repo_root, write=write, memory=memory)
     return {
         LIVE_REL: render(repo_root, write=write, quiet=quiet),
         MCP_LIVE_REL: servers,
         MEMORY_LIVE_REL: memory,
         CODEX_LIVE_REL: render_codex(repo_root, servers=servers, write=write, quiet=quiet),
-        CODEX_AGENTS_REL: render_codex_agents(repo_root, write=write, memory=memory),
+        CODEX_AGENTS_REL: agents,
+        AGENTS_RENDERED_REL: agents,
     }
 
 
@@ -1463,7 +1474,7 @@ def check_bases(repo_root: Path) -> bool:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description="Render claude/settings.json, shared/mcp/servers.json, shared/memory/MEMORY.md, "
-        "codex/config.toml and codex/AGENTS.override.md."
+        "codex/config.toml, codex/AGENTS.override.md and shared/AGENTS.rendered.md."
     )
     p.add_argument("--repo", type=Path, default=None, help="override repo root")
     p.add_argument("--check", action="store_true", help="verify the bases track no local-only keys")
