@@ -562,7 +562,9 @@ def cmd_file(repo_root: Path, args, log) -> int:
         overlay = next((o for o in enabled_overlays(repo_root) if o.alias == args.to), None)
         if overlay is None:
             raise OverlayError(f"no enabled overlay registered as '{args.to}'")
-        if not _view_unit(rel) == rel:
+        # A skill directory is its own unit; _view_unit names it only from a path inside it.
+        is_unit = _view_unit(rel) == rel or _view_unit(f"{rel}/SKILL.md") == rel
+        if not is_unit:
             raise OverlayError(f"{rel} sits inside a skill the base owns; only the base can take it")
         if overlay.apply_mode == APPLY_CHECKOUT:
             _git_at_root(overlay, ["add", "--", rel])

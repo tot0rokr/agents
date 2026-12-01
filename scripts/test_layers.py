@@ -350,6 +350,15 @@ class FilingTests(CheckoutFixture):
         self.assertIn("- [New](work_note.md) — new", (self.repo / "overlays/work/memory/MEMORY.md").read_text())
         self.assertNotIn("work_note.md", (self.repo / rs.MEMORY_BASE_REL).read_text())
 
+    def test_a_whole_skill_directory_files_to_a_checkout_overlay(self):
+        self.add_checkout("work", NOTE)
+        self.run_cmd("install")
+        self.write("universal/skills/work-skill/SKILL.md", "---\nname: work-skill\ndescription: x\n---\n")
+        rc, lines = self.run_cmd("file", str(self.repo / "universal/skills/work-skill"), "--to", "work")
+        self.assertEqual(rc, 0, lines)
+        self.assertIn("universal/skills/work-skill/SKILL.md", self.staged(self.repo / "overlays/work"))
+        self.assertEqual(self.base_status_views(), [])
+
     def test_file_to_a_symlink_overlay_moves_it_in_and_links_it_back(self):
         self.add_overlay("sym", 70, {"memory/old.md": "old\n"})
         self.run_cmd("install")
