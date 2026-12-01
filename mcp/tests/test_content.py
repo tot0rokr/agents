@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from tests._helpers import HarnessTestCase, make_overlay, register_and_install, write_skill
+from tests._helpers import (
+    HarnessTestCase,
+    _git,
+    make_checkout_overlay,
+    make_overlay,
+    overlay_cli,
+    register_and_install,
+    write_skill,
+)
 
 
 class ScaffoldTests(HarnessTestCase):
@@ -114,3 +122,83 @@ class RemoveContentTests(HarnessTestCase):
 
     def test_missing_content(self):
         self.assertFalse(self.content.remove_content("skills", "ghost", repo_path=str(self.repo))["ok"])
+
+
+class CheckoutOverlayScaffoldTests(HarnessTestCase):
+    """Both live overlays run in checkout mode: their files sit in place, not under overlays/."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from integrated_harness_kit_mcp.tools import content
+
+        self.content = content
+        self.root = make_checkout_overlay(self.repo, "co", priority=70, memories={"seed": "# seed\n"})
+        register_and_install(self.repo, "co", priority=70)
+
+    def overlay_tracks(self, rel: str) -> bool:
+        listed = _git(self.root, "ls-files", "--full-name", "--", f"../../{rel}").stdout.split()
+        return rel in listed
+
+    def test_a_memory_lands_in_place_and_is_staged_in_the_overlay(self):
+        result = self.content.scaffold(
+            "memory", "co_note", description="checkout note", target="overlay:co", repo_path=str(self.repo)
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["path"], "shared/memory/co_note.md")
+        self.assertTrue((self.repo / "shared" / "memory" / "co_note.md").is_file())
+        self.assertFalse((self.root / "memory" / "co_note.md").exists())
+        self.assertTrue(self.overlay_tracks("shared/memory/co_note.md"))
+        self.assertIn("(co_note.md)", (self.root / "memory" / "MEMORY.md").read_text())
+        self.assertIn("(co_note.md)", (self.repo / "shared" / "memory" / "MEMORY.md").read_text())
+        status = overlay_cli(self.repo, "status")
+        self.assertNotIn("UNFILED shared/memory/co_note.md", status.stdout + status.stderr)
+
+    def test_a_skill_lands_in_place_and_is_staged_in_the_overlay(self):
+        result = self.content.scaffold(
+            "skills", "co-skill", description="checkout skill", target="overlay:co", repo_path=str(self.repo)
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertTrue((self.repo / "universal" / "skills" / "co-skill" / "SKILL.md").is_file())
+        self.assertFalse((self.root / "skills").exists())
+        self.assertTrue(self.overlay_tracks("universal/skills/co-skill/SKILL.md"))
+
+
+class InstructionImportTests(HarnessTestCase):
+    """An instruction loads only when shared/AGENTS.md imports it."""
+
+    AGENTS = "# Agent Instructions\n\n## Language\n\n@instructions/language.md\n\n## Long-term memory\n\n@memory/MEMORY.md\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        from integrated_harness_kit_mcp.tools import content
+
+        self.content = content
+        (self.repo / "shared" / "AGENTS.md").write_text(self.AGENTS)
+        make_overlay(self.repo, "work", priority=60)
+        register_and_install(self.repo, "work", priority=60)
+
+    def agents(self) -> str:
+        return (self.repo / "shared" / "AGENTS.md").read_text()
+
+    def test_a_base_instruction_gets_its_import_above_the_memory_index(self):
+        result = self.content.scaffold("instructions", "security-rules", repo_path=str(self.repo))
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["import"]["added"], result)
+        text = self.agents()
+        self.assertIn("## Security rules\n\n@instructions/security-rules.md\n\n## Long-term memory", text)
+        again = self.content._add_import(self.repo, "security-rules")
+        self.assertFalse(again["added"])
+
+    def test_removing_it_drops_the_import_and_the_section_it_had(self):
+        self.content.scaffold("instructions", "security-rules", repo_path=str(self.repo))
+        result = self.content.remove_content("instructions", "security-rules", repo_path=str(self.repo))
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["import"]["removed"], result)
+        self.assertEqual(self.agents(), self.AGENTS)
+
+    def test_an_overlay_instruction_is_not_named_in_the_public_agents_md(self):
+        result = self.content.scaffold("instructions", "private-rules", target="overlay:work", repo_path=str(self.repo))
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["import"]["added"])
+        self.assertIn("public", result["import"]["note"])
+        self.assertNotIn("private-rules", self.agents())

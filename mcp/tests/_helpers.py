@@ -134,6 +134,31 @@ def register_and_install(repo: Path, alias: str, priority: int = 50) -> subproce
     return overlay_cli(repo, "install", alias)
 
 
+def make_checkout_overlay(repo: Path, alias: str, priority: int = 60, memories: dict[str, str] | None = None) -> Path:
+    """Create and commit a checkout-mode overlay at overlays/<alias>.
+
+    Its worktree is the harness root, so its view files are tracked where the
+    tools read them (shared/memory/x.md) and only its own files sit under
+    overlays/<alias>/, the way both live overlays work since the checkout move.
+    """
+    root = repo / "overlays" / alias
+    (root / "memory").mkdir(parents=True, exist_ok=True)
+    (root / "overlay.json").write_text(
+        json.dumps({"name": alias, "priority": priority, "apply": "checkout"}, indent=2) + "\n"
+    )
+    (root / "memory" / "MEMORY.md").write_text("")
+    tracked = ["overlay.json", "memory/MEMORY.md"]
+    for name, text in (memories or {}).items():
+        (repo / "shared" / "memory" / f"{name}.md").write_text(text)
+        tracked.append(f"../../shared/memory/{name}.md")
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "core.worktree", "../../..")
+    _git(root, "config", "status.showUntrackedFiles", "no")
+    _git(root, "add", "-f", *tracked)
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "overlay")
+    return root
+
+
 def make_fake_home(root: Path) -> Path:
     home = root / "home"
     home.mkdir()

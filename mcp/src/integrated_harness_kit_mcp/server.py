@@ -20,6 +20,7 @@ from .tools.mcp_servers import mcp_server_remove, mcp_server_set
 from .tools.overlay import (
     overlay_add,
     overlay_commit,
+    overlay_file,
     overlay_install,
     overlay_list,
     overlay_remove,
@@ -47,6 +48,7 @@ mcp.tool()(settings_get)
 # Change it.
 mcp.tool()(scaffold)
 mcp.tool()(remove_content)
+mcp.tool()(overlay_file)
 mcp.tool()(settings_set)
 mcp.tool()(mcp_server_set)
 mcp.tool()(mcp_server_remove)

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from .. import layout
-from ._common import git, identity_error, need_repo
+from ._common import checkout_clone, git, identity_error, need_repo
 
 
 def overlay_list(repo_path: str | None = None) -> dict:
@@ -125,6 +125,30 @@ def overlay_setup(
     return {"repo": str(repo_root), "executed": yes, **result}
 
 
+def overlay_file(
+    path: str,
+    to: str,
+    host: str | None = None,
+    repo_path: str | None = None,
+) -> dict:
+    """Give an unfiled view file its owner — the base or an overlay — as AGENTS.md's placement table says.
+
+    `path` is repo-relative (shared/memory/x.md, universal/skills/x). `to` is
+    "base" or an overlay alias; `host` indexes a memory for that machine only
+    (an overlay's memory/hosts/<host>.md). The file is staged in the owner's
+    repo and its index line moved; nothing is committed. `status` lists the
+    candidates as `unfiled`.
+    """
+    repo_root, fail = need_repo(repo_path)
+    if fail:
+        return fail
+    rel = layout.normalize(path)
+    if not rel or ".." in PurePosixPath(rel).parts:
+        return {"ok": False, "error": f"path must stay inside the repo: {path!r}"}
+    args = ["file", rel, "--to", to] + (["--host", host] if host else [])
+    return {"repo": str(repo_root), "path": rel, "to": to, "host": host, **_script(repo_root, args)}
+
+
 def overlay_commit(
     alias: str,
     message: str,
@@ -151,7 +175,7 @@ def overlay_commit(
     # A checkout-mode overlay's worktree is the harness root: `git add -A` there
     # would take in the whole base repo. Stage only its tracked changes unless
     # paths are named, and accept named paths in the view dirs too.
-    checkout = _checkout_clone(repo_root, root)
+    checkout = checkout_clone(repo_root, root)
     allowed = [root.resolve()]
     if checkout:
         allowed += [(repo_root / directory).resolve() for directory, _ in layout.CONTENT_KINDS.values()]
@@ -200,12 +224,6 @@ def overlay_commit(
     if identity:
         payload["error"] = identity
     return payload
-
-
-def _checkout_clone(repo_root: Path, root: Path) -> bool:
-    """True when the overlay clone's worktree is the harness root (checkout mode)."""
-    top = git(["rev-parse", "--show-toplevel"], cwd=root)
-    return bool(top.get("ok")) and Path(top.get("stdout", "").strip()).resolve() == repo_root.resolve()
 
 
 def _staged_local_files(root: Path) -> list[str] | None:

@@ -18,7 +18,7 @@ The harness has three kinds of file, and every tool tells them apart before read
 |---|---|---|---|
 | base source | `base/settings/claude.json`, `shared/commands/`, `universal/skills/` | direct | yes |
 | artifact | `claude/settings.json`, `shared/mcp/servers.json`, `shared/memory/MEMORY.md` | render only | never |
-| overlay-owned | anything symlinked out of `overlays/<alias>/` | in the overlay | in the overlay's own repo |
+| overlay-owned | anything symlinked out of `overlays/<alias>/`, or a file a checkout-mode overlay tracks in place (by `overlays/applied.local.json`) | in the overlay | in the overlay's own repo |
 
 Overlays are private repos layered onto the public base — one per environment, carrying that environment's memories, instructions, MCP servers and credentials. A tool that ignored the distinction would either lose work on the next render or commit an employer's internal hostnames to a public repo.
 
@@ -46,8 +46,9 @@ Overlays are private repos layered onto the public base — one per environment,
 
 | Tool | Purpose |
 |---|---|
-| `scaffold(kind, name, target)` | new content in the base or in an overlay; refuses a name another overlay supplies |
-| `remove_content(kind, name)` | delete base content; refuses overlay-owned paths |
+| `scaffold(kind, name, target)` | new content in the base or in an overlay; refuses a name another overlay supplies. A checkout-mode overlay gets the file in place, staged in its repo; a base instruction file also gets its `@instructions/<name>.md` import in `shared/AGENTS.md` |
+| `remove_content(kind, name)` | delete base content, and an instruction file's import line; refuses overlay-owned paths |
+| `overlay_file(path, to, host)` | give an unfiled view file its owner, the base or an overlay, and move its index line; `host` indexes a memory for one machine |
 | `settings_set(key, value, target)` | write the source that owns the key, then re-render |
 | `mcp_server_set` / `mcp_server_remove` | server definitions; credentials only in an overlay |
 

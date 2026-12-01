@@ -14,7 +14,9 @@ import subprocess
 from pathlib import Path
 
 from .. import layout
-from ._common import need_repo
+from ._common import checkout_clone, need_repo
+
+AGENTS_REL = "shared/AGENTS.md"
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
@@ -36,8 +38,15 @@ def scaffold(
                 overlay. Environment-specific content belongs in an overlay —
                 the base repo is public.
 
-    An overlay target also adds the memory index line (for `kind="memory"`)
-    and re-applies the overlay so the file is linked into place.
+    An overlay target also adds the memory index line (for `kind="memory"`).
+    A symlink-mode overlay gets the file under overlays/<alias>/ and is
+    re-applied so it is linked into place; a checkout-mode overlay tracks its
+    files where the tools read them, so the file is written there and staged in
+    the overlay's repo (overlay.py file).
+
+    An instruction file loads only once shared/AGENTS.md imports it. For the
+    base, the import line is added and the artifacts re-rendered; for an
+    overlay it is not, because AGENTS.md is public and would name the file.
     """
     repo_root, fail = need_repo(repo_path)
     if fail:
@@ -59,7 +68,8 @@ def scaffold(
             "source": layout.provenance(repo_root, effective_rel),
         }
 
-    if alias:
+    checkout = bool(alias) and checkout_clone(repo_root, layout.overlay_root(repo_root, alias))
+    if alias and not checkout:
         path = _overlay_path(repo_root, alias, kind, name)
     else:
         _, pattern = layout.CONTENT_KINDS[kind]
@@ -82,8 +92,26 @@ def scaffold(
 
     if alias and kind == "memory":
         result["index"] = _add_index_line(repo_root, alias, name, description)
-    if alias:
+    if checkout:
+        # Stages it in the overlay, adds it to the exclude block and .ignore, renders.
+        result["file"] = _overlay_script(repo_root, ["file", effective_rel, "--to", alias])
+        result["ok"] = result["file"]["ok"]
+    elif alias:
         result["apply"] = _apply_overlay(repo_root, alias)
+
+    if kind == "instructions":
+        if alias:
+            result["import"] = {
+                "added": False,
+                "note": (
+                    f"not loaded until {AGENTS_REL} has the line @instructions/{name}.md; "
+                    "that file is public, so add it only if the name may be public"
+                ),
+            }
+        else:
+            result["import"] = _add_import(repo_root, name)
+            if result["import"].get("added"):
+                result["render"] = _render_artifacts(repo_root)
     return result
 
 
@@ -111,7 +139,12 @@ def remove_content(kind: str, name: str, repo_path: str | None = None) -> dict:
         path.rmdir()
     else:
         path.unlink()
-    return {"ok": True, "kind": kind, "removed": rel}
+    result = {"ok": True, "kind": kind, "removed": rel}
+    if kind == "instructions":
+        result["import"] = _drop_import(repo_root, name)
+        if result["import"].get("removed"):
+            result["render"] = _render_artifacts(repo_root)
+    return result
 
 
 def _validate(kind: str, name: str) -> dict | None:
@@ -185,12 +218,16 @@ def _add_index_line(repo_root: Path, alias: str, name: str, description: str) ->
 
 
 def _apply_overlay(repo_root: Path, alias: str) -> dict:
+    return _overlay_script(repo_root, ["install", alias])
+
+
+def _overlay_script(repo_root: Path, args: list[str]) -> dict:
     script = repo_root / "scripts" / "overlay.py"
     if not script.is_file():
         return {"ok": False, "error": "this repo has no scripts/overlay.py"}
     try:
         proc = subprocess.run(
-            ["python3", str(script), "install", alias],
+            ["python3", str(script), *args],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
@@ -203,3 +240,65 @@ def _apply_overlay(repo_root: Path, alias: str) -> dict:
         "stdout": proc.stdout[-2048:],
         "stderr": proc.stderr[-2048:],
     }
+
+
+def _import_line(name: str) -> str:
+    return f"@instructions/{name}.md"
+
+
+def _add_import(repo_root: Path, name: str) -> dict:
+    """Give a new base instruction file its own section and import line in AGENTS.md."""
+    agents = repo_root / AGENTS_REL
+    line = _import_line(name)
+    if not agents.is_file():
+        return {"ok": False, "added": False, "error": f"{AGENTS_REL} not found; add {line} there by hand"}
+    text = agents.read_text()
+    if any(existing.strip() == line for existing in text.splitlines()):
+        return {"ok": True, "added": False, "line": line}
+    heading = name.replace("-", " ").replace("_", " ").capitalize()
+    block = f"## {heading}\n\n{line}\n\n"
+    # Instructions go above the memory index, which closes the imported part.
+    marker = "## Long-term memory"
+    if marker in text:
+        text = text.replace(marker, block + marker, 1)
+    else:
+        text = text.rstrip("\n") + "\n\n" + block.rstrip("\n") + "\n"
+    try:
+        agents.write_text(text)
+    except OSError as exc:
+        return {"ok": False, "added": False, "error": str(exc)}
+    return {"ok": True, "added": True, "path": AGENTS_REL, "line": line}
+
+
+def _drop_import(repo_root: Path, name: str) -> dict:
+    """Remove a deleted instruction file's import line, and its heading when nothing else is under it."""
+    agents = repo_root / AGENTS_REL
+    line = _import_line(name)
+    if not agents.is_file():
+        return {"ok": True, "removed": False}
+    lines = agents.read_text().splitlines()
+    at = next((i for i, existing in enumerate(lines) if existing.strip() == line), None)
+    if at is None:
+        return {"ok": True, "removed": False}
+    drop = {at}
+    # The section scaffold made: its heading goes too when the import was all it held.
+    above = next((i for i in range(at - 1, -1, -1) if lines[i].strip()), None)
+    below = next((i for i in range(at + 1, len(lines)) if lines[i].strip()), None)
+    if above is not None and lines[above].startswith("## ") and (below is None or lines[below].startswith("#")):
+        drop.add(above)
+    text = "\n".join(existing for i, existing in enumerate(lines) if i not in drop)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    try:
+        agents.write_text(text.rstrip("\n") + "\n")
+    except OSError as exc:
+        return {"ok": False, "removed": False, "error": str(exc)}
+    return {"ok": True, "removed": True, "path": AGENTS_REL, "line": line}
+
+
+def _render_artifacts(repo_root: Path) -> dict:
+    """Re-render, so the tools that read the flattened instructions get the change."""
+    from .render import render  # local import: render imports little, but keep the tool modules independent
+
+    result = render(scope="artifacts", repo_path=str(repo_root))
+    return {"ok": result.get("ok", False)}

@@ -41,6 +41,7 @@ EXPECTED_TOOLS = {
     "overlay_setup",
     "commit",
     "overlay_commit",
+    "overlay_file",
 }
 
 PASSED: list[str] = []
@@ -149,7 +150,7 @@ def main(repo_path: str) -> int:
 
         caps = tool_payload(server.request("tools/call", {"name": "capabilities", "arguments": {"repo_path": repo_path}}))
         check("capabilities over the protocol", caps.get("overlays") is True, json.dumps(caps)[:300])
-        check("version reported as 1.2.0", caps.get("package_version") == "1.2.0", str(caps.get("package_version")))
+        check("version reported as 1.3.0", caps.get("package_version") == "1.3.0", str(caps.get("package_version")))
 
         status = tool_payload(server.request("tools/call", {"name": "status", "arguments": {"repo_path": repo_path}}))
         check("status over the protocol", status.get("ok") is True, json.dumps(status)[:300])

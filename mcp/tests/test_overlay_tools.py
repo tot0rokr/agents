@@ -7,7 +7,14 @@ import os
 import subprocess
 from unittest import mock
 
-from tests._helpers import HarnessTestCase, _git, make_overlay, overlay_cli, register_and_install
+from tests._helpers import (
+    HarnessTestCase,
+    _git,
+    make_checkout_overlay,
+    make_overlay,
+    overlay_cli,
+    register_and_install,
+)
 
 
 def _commit_all(root, message: str) -> None:
@@ -258,3 +265,46 @@ class OverlayCliSanityTests(HarnessTestCase):
         proc: subprocess.CompletedProcess = overlay_cli(self.repo, "status")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("clean", proc.stdout)
+
+
+class OverlayFileTests(HarnessTestCase):
+    """overlay_file: the MCP side of AGENTS.md's 'file it with overlay.py file'."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from integrated_harness_kit_mcp.tools import overlay
+
+        self.overlay = overlay
+        self.root = make_checkout_overlay(self.repo, "co", priority=70)
+        register_and_install(self.repo, "co", priority=70)
+
+    def loose(self, name: str) -> str:
+        rel = f"shared/memory/{name}.md"
+        (self.repo / rel).write_text(f"---\nname: {name}\n---\n\nbody\n")
+        return rel
+
+    def test_an_unfiled_memory_goes_to_a_checkout_overlay_in_place(self):
+        rel = self.loose("for_co")
+        result = self.overlay.overlay_file(rel, "co", repo_path=str(self.repo))
+        self.assertTrue(result["ok"], result)
+        tracked = _git(self.root, "ls-files", "--full-name", "--", f"../../{rel}").stdout.split()
+        self.assertEqual(tracked, [rel])
+        self.assertTrue((self.repo / rel).is_file())
+
+    def test_an_unfiled_memory_goes_to_the_base(self):
+        rel = self.loose("for_base")
+        result = self.overlay.overlay_file(rel, "base", repo_path=str(self.repo))
+        self.assertTrue(result["ok"], result)
+        staged = _git(self.repo, "diff", "--cached", "--name-only").stdout.split()
+        self.assertIn(rel, staged)
+
+    def test_a_host_line_never_goes_to_the_base(self):
+        rel = self.loose("host_only")
+        result = self.overlay.overlay_file(rel, "base", host="box1", repo_path=str(self.repo))
+        self.assertFalse(result["ok"], result)
+
+    def test_paths_outside_the_repo_and_filed_files_are_refused(self):
+        self.assertFalse(self.overlay.overlay_file("../outside.md", "co", repo_path=str(self.repo))["ok"])
+        rel = self.loose("twice")
+        self.assertTrue(self.overlay.overlay_file(rel, "co", repo_path=str(self.repo))["ok"])
+        self.assertFalse(self.overlay.overlay_file(rel, "co", repo_path=str(self.repo))["ok"])

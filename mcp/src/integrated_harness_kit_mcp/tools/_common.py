@@ -52,6 +52,16 @@ def git(args: list[str], cwd: Path, timeout: float = 30.0) -> dict:
     return run(["git", *args], cwd=cwd, timeout=timeout)
 
 
+def checkout_clone(repo_root: Path, root: Path) -> bool:
+    """True when an overlay clone's worktree is the harness root (checkout mode).
+
+    Such an overlay tracks its view files in place (shared/memory/x.md), not
+    under overlays/<alias>/, and overlay.py links nothing from there.
+    """
+    top = git(["rev-parse", "--show-toplevel"], cwd=root)
+    return bool(top.get("ok")) and Path(top.get("stdout", "").strip()).resolve() == repo_root.resolve()
+
+
 def identity_error(result: dict, cwd: Path) -> str | None:
     """Turn git's identity complaint into something a caller can act on."""
     stderr = result.get("stderr", "")
