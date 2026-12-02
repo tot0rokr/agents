@@ -418,10 +418,16 @@ class Installer:
         base_path = self.repo_root / GLOBAL_CONFIG_BASE_REL
         if not base_path.is_file():
             return
+        from render_settings import same_data
+
         base = json.loads(base_path.read_text())
         target = self.home / ".claude.json"
         live = json.loads(target.read_text()) if target.is_file() else {}
-        changed = sorted(key for key, val in base.items() if live.get(key) != val)
+        # Not `!=`: Python counts 0 == False, so a live 0 would pass for the base's false.
+        changed = sorted(
+            key for key, val in base.items()
+            if key not in live or not same_data(live[key], val, numbers_by_value=True)
+        )
         if not changed:
             return
         if self.dry_run:

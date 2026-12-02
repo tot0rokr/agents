@@ -417,6 +417,22 @@ class TestGlobalConfig(InstallTestBase):
         self.assertEqual(self.claude_json.read_text(), '{"leftArrowOpensAgents": true}')
         self.assertIn(f"DRY: set leftArrowOpensAgents in {self.claude_json.resolve()}", lines)
 
+    def test_a_zero_does_not_pass_for_false(self):
+        # Python says 0 == False; Claude Code reads a number where it wants a boolean.
+        self.claude_json.write_text('{"leftArrowOpensAgents": 0}')
+
+        install(home=self.home, repo_root=self.repo)
+
+        self.assertIs(json.loads(self.claude_json.read_text())["leftArrowOpensAgents"], False)
+
+    def test_an_equal_value_is_left_alone(self):
+        self.claude_json.write_text('{"leftArrowOpensAgents": false}')
+
+        lines: list[str] = []
+        install(home=self.home, repo_root=self.repo, dry_run=True, log=lines.append)
+
+        self.assertFalse(any("leftArrowOpensAgents" in line for line in lines), lines)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
