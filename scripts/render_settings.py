@@ -64,6 +64,8 @@ PRIVATE_MODE = 0o600
 OVERLAYS_MODE = 0o700
 # How often a render merges again because Codex wrote the file meanwhile.
 CODEX_RENDER_ATTEMPTS = 5
+# The same for claude/settings.json (Claude Code) and the memory index (agents).
+LIVE_RENDER_ATTEMPTS = CODEX_RENDER_ATTEMPTS
 
 AGENTS_SOURCE_REL = "shared/AGENTS.md"
 CODEX_AGENTS_REL = "codex/AGENTS.override.md"
@@ -673,26 +675,41 @@ def render(
         merged = deep_merge(merged, fragment)
 
     managed = key_paths(merged)
-    if live_path.is_file():
-        live = load_json(live_path)
-        sources_hook = "hooks" in merged
-        source_hooks = merged.get("hooks", {})
-        dropped = _load_state(repo_root) - managed
-        merged = preserve_unmanaged(live, merged, frozenset(dropped), atomic=CLAUDE_ATOMIC)
-        if isinstance(live.get("hooks"), dict) and isinstance(source_hooks, dict):
-            hooks, kept, gone = keep_live_hooks(source_hooks, live["hooks"], repo_root)
-            if hooks or sources_hook:
-                merged["hooks"] = hooks
-            else:
-                merged.pop("hooks", None)
-            if not quiet:
-                _hook_notes(kept, gone)
-
-    if write:
-        if not artifact_current(repo_root, LIVE_REL, merged):
-            _write_atomic(live_path, dumps(merged))
+    dropped = frozenset(_load_state(repo_root) - managed)
+    sources_hook = "hooks" in merged
+    source_hooks = merged.get("hooks", {})
+    # Claude Code writes this file at runtime too: merge onto what was read, and
+    # write only if it is still that file (see _replace_unless_changed).
+    for _ in range(LIVE_RENDER_ATTEMPTS):
+        text, seen = _read_live(live_path)
+        out, live = merged, None
+        if text is not None:
+            try:
+                live = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{live_path} does not parse: {exc}") from exc
+            out = preserve_unmanaged(live, merged, dropped, atomic=CLAUDE_ATOMIC)
+            if isinstance(live.get("hooks"), dict) and isinstance(source_hooks, dict):
+                hooks, kept, gone = keep_live_hooks(source_hooks, live["hooks"], repo_root)
+                if hooks or sources_hook:
+                    out["hooks"] = hooks
+                else:
+                    out.pop("hooks", None)
+                if not quiet:
+                    _hook_notes(kept, gone)
+                    quiet = True  # once per render, not once per attempt
+        if not write:
+            return out
+        if text is not None and same_data(live, out, numbers_by_value=True):
+            pass
+        elif not _replace_unless_changed(live_path, dumps(out), None, seen):
+            continue
         _save_state(repo_root, managed)
-    return merged
+        return out
+    raise ValueError(
+        f"{LIVE_REL} changed during each of {LIVE_RENDER_ATTEMPTS} render attempts and "
+        "was left as it is; render again once Claude Code is idle"
+    )
 
 
 def render_mcp(repo_root: Path, fragments: list[dict] | None = None, write: bool = True) -> dict:
@@ -743,22 +760,31 @@ def render_memory(repo_root: Path, write: bool = True) -> str:
             managed.add(line.strip())
 
     live_path = repo_root / MEMORY_LIVE_REL
-    if live_path.is_file():
-        previous = _load_memory_state(repo_root)
-        carried = [
-            line
-            for line in live_path.read_text().splitlines()
-            if line.strip() and line.strip() not in managed and line.strip() not in previous
-        ]
-        if carried:
-            sections.append("\n".join(carried))
-
-    rendered = "\n\n".join(sections) + "\n"
-    if write:
-        if not artifact_current(repo_root, MEMORY_LIVE_REL, rendered):
-            _write_atomic(live_path, rendered)
+    previous = _load_memory_state(repo_root)
+    # Agents append lines while a render runs: write only if the file read is
+    # still the one there, else merge again (see _replace_unless_changed).
+    for _ in range(LIVE_RENDER_ATTEMPTS):
+        text, seen = _read_live(live_path)
+        parts = list(sections)
+        if text is not None:
+            carried = [
+                line
+                for line in text.splitlines()
+                if line.strip() and line.strip() not in managed and line.strip() not in previous
+            ]
+            if carried:
+                parts.append("\n".join(carried))
+        rendered = "\n\n".join(parts) + "\n"
+        if not write:
+            return rendered
+        if text != rendered and not _replace_unless_changed(live_path, rendered, None, seen):
+            continue
         _save_memory_state(repo_root, managed)
-    return rendered
+        return rendered
+    raise ValueError(
+        f"{MEMORY_LIVE_REL} changed during each of {LIVE_RENDER_ATTEMPTS} render attempts and "
+        "was left as it is; render again"
+    )
 
 
 def _memory_fragments(repo_root: Path) -> list[str]:

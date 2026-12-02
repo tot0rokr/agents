@@ -669,6 +669,74 @@ class RenderClaudeSettingsTests(FixtureRepo):
         self.assertNotIn("statusLine", live)
 
 
+class LiveWriteDuringRenderTests(FixtureRepo):
+    """Claude Code writes settings.json, and agents append to MEMORY.md, while a render merges."""
+
+    def writes_after_reads(self, rel: str, change, times: int):
+        """Have `change` write `rel` right after each of the render's first `times` reads of it."""
+        real = rs._read_live
+        done: list[int] = []
+
+        def read_then_write(path):
+            out = real(path)
+            if Path(path) == self.repo / rel and len(done) < times:
+                done.append(len(done))
+                change(done[-1])
+            return out
+
+        return mock.patch.object(rs, "_read_live", read_then_write), done
+
+    def claude_code_sets(self, i: int) -> None:
+        path = self.repo / rs.LIVE_REL
+        data = json.loads(path.read_text())
+        data[f"runtime_{i}"] = True
+        tmp = path.with_name(".claude-tmp")
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, path)
+
+    def agent_appends(self, i: int) -> None:
+        path = self.repo / rs.MEMORY_LIVE_REL
+        path.write_text(path.read_text() + f"- [Late {i}](late_{i}.md) — added during the render\n")
+
+    def settings(self) -> dict:
+        return json.loads((self.repo / rs.LIVE_REL).read_text())
+
+    def test_a_claude_code_write_during_the_settings_render_survives(self):
+        self.write(rs.BASE_REL, json.dumps({"model": "base"}))
+        rs.render(self.repo)
+        self.write(rs.BASE_REL, json.dumps({"model": "next"}))
+        patch, done = self.writes_after_reads(rs.LIVE_REL, self.claude_code_sets, 1)
+        with patch:
+            rs.render(self.repo)
+        self.assertEqual(done, [0])
+        self.assertIs(self.settings()["runtime_0"], True)
+        self.assertEqual(self.settings()["model"], "next")
+
+    def test_settings_that_keep_changing_are_left_to_claude_code(self):
+        self.write(rs.BASE_REL, json.dumps({"model": "base"}))
+        rs.render(self.repo)
+        self.write(rs.BASE_REL, json.dumps({"model": "next"}))
+        patch, done = self.writes_after_reads(rs.LIVE_REL, self.claude_code_sets, rs.LIVE_RENDER_ATTEMPTS)
+        with patch, self.assertRaises(ValueError):
+            rs.render(self.repo)
+        live = self.settings()
+        self.assertEqual([i for i in done if f"runtime_{i}" not in live], [])
+        self.assertEqual(live["model"], "base")
+        self.assertFalse((self.repo / "claude" / "settings.json.render-tmp").exists())
+
+    def test_an_index_line_appended_during_the_render_survives(self):
+        self.write(rs.MEMORY_BASE_REL, "- [Base](base.md) — base\n")
+        rs.render_memory(self.repo)
+        self.write(rs.MEMORY_BASE_REL, "- [Base](base.md) — base\n- [Two](two.md) — second\n")
+        patch, done = self.writes_after_reads(rs.MEMORY_LIVE_REL, self.agent_appends, 1)
+        with patch:
+            rs.render_memory(self.repo)
+        text = (self.repo / rs.MEMORY_LIVE_REL).read_text()
+        self.assertEqual(done, [0])
+        self.assertIn("(late_0.md)", text)
+        self.assertIn("(two.md)", text)
+
+
 class NoTomlReaderTests(FixtureRepo):
     """Python 3.9 and 3.10 without tomli: Codex is skipped, nothing else is."""
 
