@@ -224,8 +224,9 @@ echo
 echo "== tracked per-tool configs match a fresh render =="
 # render-mcp.sh and render-gemini-commands.sh write tracked files and
 # ~/.claude.json, so they run here on copies under a temporary HOME and only
-# the tracked outputs are compared. The copies hold the base's own commands
-# only: the tracked Gemini commands are public.
+# the tracked outputs are compared. The copies carry the applied record, so
+# render-gemini-commands.sh leaves an overlay's commands out there as it does
+# for real: the tracked Gemini commands are public.
 if [[ ! -f "$REPO_ROOT/shared/mcp/servers.json" ]]; then
   echo "SKIP  shared/mcp/servers.json not rendered yet — run scripts/render_settings.py"
 elif ! command -v jq >/dev/null 2>&1; then
@@ -240,10 +241,11 @@ else
   cp "$REPO_ROOT/opencode/opencode.json" "$drift_dir/opencode/"
   cp "$REPO_ROOT/gemini/settings.json" "$drift_dir/gemini/"
   cp -r "$REPO_ROOT/gemini/commands" "$drift_dir/gemini/"
-  while IFS= read -r -d '' rel; do
-    mkdir -p "$drift_dir/$(dirname "$rel")"
-    cp "$REPO_ROOT/$rel" "$drift_dir/$rel"
-  done < <(git -C "$REPO_ROOT" ls-files -z -- shared/commands)
+  cp -RP "$REPO_ROOT/shared/commands/." "$drift_dir/shared/commands/"
+  if [[ -f "$REPO_ROOT/overlays/applied.local.json" ]]; then
+    mkdir -p "$drift_dir/overlays"
+    cp "$REPO_ROOT/overlays/applied.local.json" "$drift_dir/overlays/"
+  fi
   if (HOME="$drift_dir/home" bash "$drift_dir/scripts/render-mcp.sh" \
       && bash "$drift_dir/scripts/render-gemini-commands.sh") >/dev/null 2>&1; then
     drifted=()
