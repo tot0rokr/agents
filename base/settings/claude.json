@@ -89,6 +89,15 @@
             "command": "bash \"$HOME/.claude/hooks/post-compact-rehydrate.sh\""
           }
         ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/tmux-window-name.sh\" start"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -113,6 +122,10 @@
           {
             "type": "command",
             "command": "bash \"$HOME/.claude/hooks/tmux-pending.sh\" clear"
+          },
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/tmux-window-name.sh\" end"
           }
         ]
       }
