@@ -148,6 +148,7 @@
   "skipWorkflowUsageWarning": true,
   "theme": "dark-daltonized",
   "autoCompactEnabled": true,
+  "autoCompactWindow": 1000000,
   "idleCompaction": false,
   "switchModelsOnFlag": false,
   "remoteControlAtStartup": true
